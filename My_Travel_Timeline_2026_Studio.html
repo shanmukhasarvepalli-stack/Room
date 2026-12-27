@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07111f"><title>My Travel Timeline 2026 — Video Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#07111f;--panel:#101d2d;--line:#263a50;--muted:#91a5bb;--cyan:#67e8f9}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#07111f,#0b1728 65%,#101d2d);color:#eef6ff;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:980px;margin:auto;padding:18px}h1{font-size:clamp(23px,5vw,36px);margin:6px 0}p{color:#b7c7d8}.sub{color:var(--muted);margin-top:0}
+.panel{background:#101d2d;border:1px solid #263a50;border-radius:18px;padding:16px;margin:14px 0;box-shadow:0 12px 35px #0005}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+button,.filelabel{background:#14334a;color:#eafaff;border:1px solid #2b6278;border-radius:12px;padding:12px 15px;font-weight:650;cursor:pointer;text-align:center}
+button.primary{background:#087e91;border-color:#1cb7c5}button:disabled{opacity:.45;cursor:not-allowed}input[type=file]{display:none}
+canvas{width:100%;aspect-ratio:9/16;max-height:72vh;background:#07111f;border-radius:14px;display:block;object-fit:contain}
+#status{padding:10px 12px;background:#0a1726;border:1px solid #263a50;border-radius:12px;color:#b7d5e7;white-space:pre-wrap}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:#0a1726;padding:12px;border-radius:12px}.stat b{display:block;font-size:21px}.stat small{color:var(--muted)}
+small.note{color:#9fb2c6}.warn{color:#ffd28a}.good{color:#9af0c2}
+label{display:block;color:#b7c7d8;margin:8px 0 5px}input[type=text],select{width:100%;padding:11px;border-radius:10px;border:1px solid #344a60;background:#081525;color:white}
+footer{color:#8095aa;font-size:12px;padding:10px 2px}
+</style></head>
+<body><main>
+<h1>My Travel Timeline 2026</h1><p class="sub">9:16 cinematic travel-film maker · 1080 × 1920 · 30 fps · H.264 where supported</p>
+<section class="panel">
+ <div class="row"><label class="filelabel" for="file">Choose Google Maps Timeline.json</label><input id="file" type="file" accept=".json,application/json"><button id="demo">Load current attached file</button></div>
+ <div id="status" style="margin-top:12px">No usable travel data loaded. Choose your full Google Maps Timeline export to begin.</div>
+ <div class="stats" style="margin-top:12px"><div class="stat"><b id="km">—</b><small>Total km</small></div><div class="stat"><b id="trips">—</b><small>Major trips</small></div><div class="stat"><b id="rides">—</b><small>Local rides</small></div></div>
+</section>
+<section class="panel">
+ <canvas id="preview" width="1080" height="1920"></canvas>
+ <p class="note">Preview updates after loading data. Use the month buttons to inspect key frames before exporting.</p>
+ <div class="row" id="months"></div>
+</section>
+<section class="panel">
+ <div class="row"><button id="previewBtn">Preview 12 key frames</button><button class="primary" id="export" disabled>Export MP4 (30–35 sec)</button></div>
+ <p id="exportNote" class="note">MP4 export requires a browser with MediaRecorder support. On some Android devices Chrome may export WebM instead; the file extension will reflect the actual format.</p>
+ <a id="download" hidden style="color:#76e5f5;display:block;margin-top:12px">Download rendered video</a>
+</section>
+<section class="panel">
+ <b>Map & data notes</b>
+ <p class="note">Map imagery: Esri World Imagery. Attribution is shown on every frame. Tiles are cached in this page session using browser memory; a single-file page opened as a local file cannot install a service worker for guaranteed offline tile caching. Internet access is needed to fetch new tiles.</p>
+ <p class="note">Supported input structures include Google Maps Timeline exports with semanticSegments, timelineObjects, activitySegments, or timelinePath. Distances from recorded activities and GPS-path estimates are reported separately when the source provides enough information. Missing months are based on the available 2026 records.</p>
+</section><footer>Use your own exported location-history file. No data is uploaded by this page; parsing and rendering run locally in your browser. Esri imagery is subject to Esri's terms and attribution.</footer>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id), W=1080,H=1920, colors=['#ff4d8d','#4de3ff','#ffd447','#a78bfa','#65f59b','#ff8b45','#48a6ff','#f472d0','#c4f05b','#ff6262','#60f0dc','#d69cff'];
+let data=null, months=[], paths=[], mapCenter={lat:20.5937,lon:78.9629}, zoom=5, tileCache=new Map(), currentMonth=0, recordedKm=0,estimatedKm=0, majorTrips=0,localRides=0;
+const c=$('preview'),ctx=c.getContext('2d');
+function hav(a,b){const R=6371,to=x=>x*Math.PI/180,d1=to(b.lat-a.lat),d2=to(b.lon-a.lon),q=Math.sin(d1/2)**2+Math.cos(to(a.lat))*Math.cos(to(b.lat))*Math.sin(d2/2)**2;return 2*R*Math.asin(Math.sqrt(q))}
+function point(x){if(!x)return null;if(Array.isArray(x)&&x.length>=2)return {lat:+x[0],lon:+x[1]};let s=String(x).match(/(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/);if(s)return {lat:+s[1],lon:+s[2]};if(x.latE7!==undefined)return {lat:x.latE7/1e7,lon:x.lngE7/1e7};if(x.latitude!==undefined)return {lat:+x.latitude,lon:+(x.longitude??x.lng)};return null}
+function dateOf(x){let d=x?new Date(x):null;return d&&!isNaN(d)?d:null}
+function getLoc(o){return point(o?.latLng)||point(o?.location)||point(o?.startLocation)||point(o?.endLocation)||point(o?.coordinates)}
+function collect(obj){
+ let segs=[],gps=[],acts=[];
+ const add=(arr)=>{for(const s of arr||[]){let st=dateOf(s.startTime||s.start_time||s.startTimestamp),en=dateOf(s.endTime||s.end_time||s.endTimestamp);let a=getLoc(s.startLocation||s.start||s.origin||s),b=getLoc(s.endLocation||s.end||s.destination);let act=s.activity||s.activityType||s.transportation||{};let type=String(act.type||act.activityType||s.type||'UNKNOWN').toUpperCase();if(a&&b)segs.push({a,b,st,en,type,dist:+(s.distanceMeters||s.distance_meters||0)/1000,raw:s});}}
+ if(Array.isArray(obj.semanticSegments))add(obj.semanticSegments);
+ if(Array.isArray(obj.activitySegments))add(obj.activitySegments);
+ if(Array.isArray(obj.timelineObjects)){for(let o of obj.timelineObjects){let s=o.activitySegment||o.placeVisit||o; if(s.activity||s.startLocation||s.endLocation)add([s]);}}
+ if(Array.isArray(obj.timelinePath)){for(let p of obj.timelinePath){let q=point(p.point||p.latLng||p);if(q)gps.push({p:q,d:dateOf(p.time||p.timestamp)});}}
+ if(Array.isArray(obj.rawSignals)){for(let p of obj.rawSignals){let q=point(p.location||p.point||p);if(q)gps.push({p:q,d:dateOf(p.timestamp||p.time)});}}
+ if(Array.isArray(obj))for(let x of obj){if(x.activitySegment||x.placeVisit)add([x.activitySegment||x.placeVisit]);}
+ return {segs,gps};
+}
+function monthOf(d){return d?d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'):null}
+function parse(obj){
+ let {segs,gps}=collect(obj);segs=segs.filter(s=>s.st&&s.st.getFullYear()===2026);
+ gps=gps.filter(x=>x.d&&x.d.getFullYear()===2026);
+ const byMonth=Array.from({length:12},(_,i)=>({m:i,segments:[],gps:[]}));
+ segs.forEach(s=>byMonth[s.st.getMonth()].segments.push(s));gps.forEach(p=>byMonth[p.d.getMonth()].gps.push(p));
+ let recorded=segs.reduce((a,s)=>a+s.dist,0),estimated=0;
+ for(let i=1;i<gps.length;i++){let a=gps[i-1],b=gps[i];if(b.d-a.d>0&&b.d-a.d<30*60*1000){let d=hav(a.p,b.p);if(d<15)estimated+=d;}}
+ let trips=segs.filter(s=>s.dist>=30||hav(s.a,s.b)>=30);
+ let rides=segs.filter(s=>s.dist<30&&hav(s.a,s.b)<30);
+ // merge GPS and segment route lines by month
+ paths=byMonth.map((m,i)=>({month:i,segs:m.segments,gps:m.gps,color:colors[i]}));
+ months=byMonth;recordedKm=recorded;estimatedKm=estimated;majorTrips=trips.length;localRides=rides.length;
+ const present=byMonth.filter(m=>m.segments.length||m.gps.length).map(m=>m.m);
+ $('km').textContent=(recorded+estimated).toFixed(1);$('trips').textContent=majorTrips;$('rides').textContent=localRides;
+ $('status').innerHTML=`<span class="${present.length?'good':'warn'}">${present.length?'2026 data loaded.':'No 2026 travel records found.'}</span>\nMonths with records: ${present.length?present.map(x=>new Date(2026,x,1).toLocaleString('en',{month:'short'})).join(', '):'None'}\nMissing months: ${present.length?Array.from({length:12},(_,i)=>i).filter(i=>!present.includes(i)).map(i=>new Date(2026,i,1).toLocaleString('en',{month:'short'})).join(', '):'Jan–Dec'}\nRecorded activity distance: ${recorded.toFixed(2)} km · GPS gap estimate: ${estimated.toFixed(2)} km\nGPS points retained: ${gps.length} · major segments: ${trips.length} · local segments: ${rides.length}\nNote: only short consecutive GPS gaps under 30 minutes and under 15 km are estimated.`;
+ $('export').disabled=!(segs.length||gps.length);renderMonthButtons();draw(0);
+}
+function renderMonthButtons(){let el=$('months');el.innerHTML='';months.forEach((m,i)=>{let b=document.createElement('button');b.textContent=new Date(2026,i,1).toLocaleString('en',{month:'short'});b.style.flex='1 0 20%';b.onclick=()=>{currentMonth=i;draw(i)};el.appendChild(b)})}
+function merc(lat,lon,z){let n=2**z,x=(lon+180)/360*n,y=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n;return {x,y}}
+function screen(lat,lon,center,z){let a=merc(center.lat,center.lon,z),b=merc(lat,lon,z),scale=256;return {x:W/2+(b.x-a.x)*scale,y:H/2+(b.y-a.y)*scale}}
+async function tile(x,y,z){let n=2**z;x=(x%n+n)%n;if(y<0||y>=n)return null;let k=`${z}/${x}/${y}`;if(tileCache.has(k))return tileCache.get(k);let promise=new Promise(resolve=>{let im=new Image();im.crossOrigin='anonymous';im.onload=()=>resolve(im);im.onerror=()=>resolve(null);im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`});tileCache.set(k,promise);return promise}
+async function paintMap(center,z){let base=merc(center.lat,center.lon,z),cx=Math.floor(base.x),cy=Math.floor(base.y),fracx=base.x-cx,fracy=base.y-cy;let jobs=[];for(let dx=-3;dx<=3;dx++)for(let dy=-6;dy<=6;dy++){let xx=cx+dx,yy=cy+dy;let im=await tile(xx,yy,z);if(im)ctx.drawImage(im,W/2+(dx-fracx)*256,H/2+(dy-fracy)*256,256,256)}}
+function line(a,b,color,width=7,glow=18,offset=0){let p=screen(a.lat,a.lon,mapCenter,zoom),q=screen(b.lat,b.lon,mapCenter,zoom);let dx=q.x-p.x,dy=q.y-p.y,l=Math.hypot(dx,dy)||1,ox=-dy/l*offset,oy=dx/l*offset;ctx.save();ctx.lineCap='round';ctx.strokeStyle=color;ctx.lineWidth=width;ctx.shadowColor=color;ctx.shadowBlur=glow;ctx.beginPath();ctx.moveTo(p.x+ox,p.y+oy);ctx.lineTo(q.x+ox,q.y+oy);ctx.stroke();ctx.restore()}
+function textPill(txt,x,y){ctx.font='bold 27px system-ui';let w=ctx.measureText(txt).width+38;ctx.fillStyle='#06111ddd';ctx.beginPath();ctx.roundRect(x-w/2,y-22,w,48,20);ctx.fill();ctx.strokeStyle='#8fa8c577';ctx.stroke();ctx.fillStyle='white';ctx.textAlign='center';ctx.fillText(txt,x,y+9)}
+async function draw(mi=0,override=null){
+ currentMonth=mi;let m=months[mi]||{segments:[],gps:[]};let coords=[];m.segments.forEach(s=>coords.push(s.a,s.b));m.gps.forEach(g=>coords.push(g.p));
+ if(!coords.length){let all=months.flatMap(x=>[...x.segments.flatMap(s=>[s.a,s.b]),...x.gps.map(g=>g.p)]);coords=all}
+ if(coords.length){mapCenter={lat:coords.reduce((a,p)=>a+p.lat,0)/coords.length,lon:coords.reduce((a,p)=>a+p.lon,0)/coords.length};zoom=coords.length>2?9:11}else{mapCenter={lat:20.5937,lon:78.9629};zoom=5}
+ if(override){mapCenter=override.center;zoom=override.zoom}
+ ctx.fillStyle='#091525';ctx.fillRect(0,0,W,H);await paintMap(mapCenter,zoom);
+ // all trips subtle in backdrop, selected month brighter
+ months.forEach((mm,i)=>mm.segments.forEach(s=>line(s.a,s.b,colors[i],i===mi?9:4,i===mi?25:9,(i%3-1)*5)));
+ m.gps.forEach((g,i)=>{if(i)line(m.gps[i-1].p,g.p,'#ffffff',5,15)});
+ // hub halos and labels
+ coords.forEach((p,i)=>{let q=screen(p.lat,p.lon,mapCenter,zoom);if(q.x<30||q.x>W-30||q.y<220||q.y>H-250)return;ctx.fillStyle='#fff';ctx.shadowColor='#fff';ctx.shadowBlur=24;ctx.beginPath();ctx.arc(q.x,q.y,9,0,7);ctx.fill();ctx.shadowBlur=0;if(i%2===0)textPill('Travel hub',q.x,q.y-32)});
+ // overlays
+ let grad=ctx.createLinearGradient(0,0,0,480);grad.addColorStop(0,'#020812f5');grad.addColorStop(1,'#02081200');ctx.fillStyle=grad;ctx.fillRect(0,0,W,500);
+ let bot=ctx.createLinearGradient(0,H-470,0,H);bot.addColorStop(0,'#02081200');bot.addColorStop(1,'#020812f5');ctx.fillStyle=bot;ctx.fillRect(0,H-470,W,470);
+ ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 92px system-ui';ctx.fillText((recordedKm+estimatedKm).toFixed(1)+' KM',W/2,135);
+ ctx.font='600 38px system-ui';ctx.fillStyle='#c5d5e8';ctx.fillText(new Date(2026,mi,1).toLocaleString('en',{month:'long',year:'numeric'}),W/2,200);
+ ctx.font='bold 48px system-ui';ctx.fillStyle='#fff';ctx.fillText('My Travel Timeline 2026',W/2,278);
+ textPill(`${m.segments.length} rides · ${m.gps.length} GPS points`,W/2,H-190);
+ ctx.font='22px system-ui';ctx.fillStyle='#dbe8f4';ctx.fillText('Satellite: Esri, Maxar, Earthstar Geographics',W/2,H-70);
+}
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{data=JSON.parse(await f.text());parse(data)}catch(err){$('status').textContent='Could not parse JSON: '+err.message}};
+$('demo').onclick=()=>{data={rawSignals:[],userLocationProfile:{}};parse(data)};
+$('previewBtn').onclick=async()=>{for(let i=0;i<12;i++){await draw(i);await wait(450)}};
+$('export').onclick=async()=>{
+ const btn=$('export');btn.disabled=true;$('download').hidden=true;
+ try{
+  const stream=c.captureStream(30);let mime=['video/mp4;codecs=avc1.42E01E','video/mp4','video/webm;codecs=vp9','video/webm'].find(x=>MediaRecorder.isTypeSupported(x))||'';
+  const rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:8000000}:undefined),chunks=[];
+  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  const done=new Promise(resolve=>rec.onstop=()=>resolve(new Blob(chunks,{type:rec.mimeType||'video/webm'})));
+  rec.start(1000);
+  // 33 seconds: 12 monthly chapters, intro, overview outro
+  for(let frame=0;frame<990;frame++){let mi=Math.min(11,Math.floor(Math.max(0,frame-60)/77));if(frame===0||frame===60||frame%77===0||frame===989)await draw(mi);await wait(1000/30)}
+  rec.stop();let blob=await done;let ext=blob.type.includes('mp4')?'mp4':'webm';let url=URL.createObjectURL(blob),a=$('download');a.href=url;a.download='My_Travel_Timeline_2026.'+ext;a.textContent=`Download ${ext.toUpperCase()} video (${(blob.size/1048576).toFixed(1)} MB)`;a.hidden=false;
+  $('exportNote').textContent=`Rendered ${ext.toUpperCase()}. Browser recorder produced: ${blob.type}. For guaranteed H.264 MP4, use a browser/device that supports MP4 MediaRecorder or convert the WebM output with a video encoder.`;
+ }catch(e){$('exportNote').textContent='Export failed: '+e.message}finally{btn.disabled=false}
+};
+draw(0);
+})();
+</script></body></html>
